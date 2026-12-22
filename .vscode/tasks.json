@@ -1,0 +1,1 @@
+{"version":"2.0.0","tasks":[{"label":"Собрать Orbit","type":"process","command":"/bin/zsh","args":["${workspaceFolder}/build.command"],"group":{"kind":"build","isDefault":true}}]}
