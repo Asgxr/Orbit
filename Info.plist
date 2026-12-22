@@ -1,0 +1,8 @@
+<plist version="1.0"><dict>
+<key>CFBundleExecutable</key><string>Orbit</string>
+<key>CFBundleName</key><string>Orbit</string>
+<key>CFBundleIdentifier</key><string>local.asger.Orbit</string>
+<key>CFBundlePackageType</key><string>APPL</string>
+<key>CFBundleVersion</key><string>1</string>
+<key>LSUIElement</key><true/>
+<key>NSAppleEventsUsageDescription</key><string>Orbit запрашивает выделенные в Finder файлы при выборе формата конвертации.</string></dict></plist>
