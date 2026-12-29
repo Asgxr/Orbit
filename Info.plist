@@ -3,6 +3,7 @@
 <key>CFBundleName</key><string>Orbit</string>
 <key>CFBundleIdentifier</key><string>local.asger.Orbit</string>
 <key>CFBundlePackageType</key><string>APPL</string>
-<key>CFBundleVersion</key><string>1</string>
+<key>CFBundleVersion</key><string>13</string>
+<key>CFBundleIconFile</key><string>Orbit.icns</string>
 <key>LSUIElement</key><true/>
-<key>NSAppleEventsUsageDescription</key><string>Orbit запрашивает выделенные в Finder файлы при выборе формата конвертации.</string></dict></plist>
+<key>NSAppleEventsUsageDescription</key><string>Orbit получает выделение Finder для конвертации и через System Events сворачивает и возвращает окна из Dock по вашей команде.</string><key>NSDownloadsFolderUsageDescription</key><string>Orbit сортирует файлы внутри Загрузок по типам каждые три часа.</string></dict></plist>

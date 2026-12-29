@@ -1,13 +1,12 @@
+import os
 import Cocoa
 import ScreenCaptureKit
 import SwiftUI
 import UniformTypeIdentifiers
 import ImageIO
 
-let names = ["PNG","JPEG","TIFF","PDF","Папка","Экран","Область","Word","1 PDF","OCR → Word","Копия","Текст"]
-let icons = ["photo","photo.stack","doc.richtext","doc.text","folder","display","viewfinder","doc.text","square.stack","text.viewfinder","doc.on.doc","text.alignleft"]
-let lime = Color(red:0.74,green:0.97,blue:0.36)
-let navy = Color(red:0.055,green:0.12,blue:0.20)
+let names = ["PNG","JPEG","TIFF","PDF","Папка","Экран","Область","Word","1 PDF","OCR → Word","Копия","Текст","Свернуть","Порядок"]
+let icons = ["photo","photo.stack","doc.richtext","doc.text","folder","display","viewfinder","doc.text.fill","square.stack","text.viewfinder","doc.on.doc","text.alignleft","arrow.down.right.and.arrow.up.left","folder.badge.gearshape"]
 let folder = FileManager.default.urls(for:.applicationSupportDirectory,in:.userDomainMask)[0].appendingPathComponent("Orbit",isDirectory:true)
 enum Destination:String, CaseIterable {
     case shots="Скриншоты", images="Изображения", pdf="PDF", word="Word", other="Другие файлы"
@@ -20,8 +19,8 @@ func copyPNG(_ png:Data,to board:NSPasteboard = .general)->Bool {
     board.prepareForNewContents(with:.currentHostOnly)
     return board.setData(png,forType:.png)
 }
-func save(_ image:CGImage,_ index:Int,_ title:String) throws -> URL {
-    try writeCopy(encoded(image,index),title,[UTType.png,.jpeg,.tiff,.pdf][index].preferredFilenameExtension!)
+func save(_ image:CGImage,_ index:Int,_ title:String,beside input:URL) throws -> URL {
+    try writeCopy(encoded(image,index),title,[UTType.png,.jpeg,.tiff,.pdf][index].preferredFilenameExtension!,beside:input)
 }
 func encoded(_ image:CGImage,_ index:Int)throws->Data {
     let type = [UTType.png,.jpeg,.tiff,.pdf][index]
@@ -52,16 +51,14 @@ func encoded(_ image:CGImage,_ index:Int)throws->Data {
     }
     return data as Data
 }
-func writeCopy(_ data:Data,_ title:String,_ ext:String,screenshot:Bool = false)throws->URL {
-    let category:Destination
-    switch ext.lowercased() {
-    case "pdf":category = .pdf
-    case "doc","docx":category = .word
-    case "jpg","jpeg","tiff","tif","png":category = screenshot ? .shots : .images
-    default:category = .other
-    }
-    let directory=category.url
-    try FileManager.default.createDirectory(at:directory,withIntermediateDirectories:true)
+func writeCopy(_ data:Data,_ title:String,_ ext:String,beside input:URL)throws->URL {
+    try writeOutput(data,title,ext,in:input.deletingLastPathComponent())
+}
+func saveScreenshot(_ png:Data)throws->URL {
+    try FileManager.default.createDirectory(at:Destination.shots.url,withIntermediateDirectories:true)
+    return try writeOutput(png,"Снимок","png",in:Destination.shots.url)
+}
+func writeOutput(_ data:Data,_ title:String,_ ext:String,in directory:URL)throws->URL {
     var number = 1
     while true {
         let suffix = number == 1 ? "" : " (\(number))"
@@ -76,7 +73,9 @@ func writeCopy(_ data:Data,_ title:String,_ ext:String,screenshot:Bool = false)t
 }
 class Selection:ObservableObject {
     @Published var index = -1
-    @Published var actions=[0,1,2,3,9,4,5,6]
+    @Published var restoring=false
+    func label(_ action:Int)->String {restoring && action==12 ? "Вернуть" : names[action]}
+    @Published var actions=[0,1,2,3,9,4,5,6,12,13]
 }
 struct Slice: Shape {
     let i:Int
@@ -93,25 +92,44 @@ struct Slice: Shape {
 }
 struct Ring:View {
     @ObservedObject var state:Selection
+    private var selected:Int? {
+        state.actions.indices.contains(state.index) ? state.actions[state.index] : nil
+    }
     var body:some View {
         ZStack {
-            Circle().fill(navy.opacity(0.94)).overlay(Circle().stroke(.white.opacity(0.25)))
+            Circle().fill(Color(white:0.035))
+                .overlay(Circle().strokeBorder(.white.opacity(0.28),lineWidth:1))
             ForEach(0..<state.actions.count,id:\.self) { i in
                 let active = state.index == i
-                Slice(i:i,count:state.actions.count).fill(active ? lime : Color.white.opacity(0.065))
+                let action = state.actions[i]
                 let angle = Double(i)*Double.pi*2/Double(state.actions.count)
-                VStack(spacing:7){
-                    Image(systemName:icons[state.actions[i]]).font(.system(size:23))
-                    Text(names[state.actions[i]]).font(.system(size:11,weight:.semibold))
-                }.foregroundStyle(active ? navy : Color.white)
-                 .offset(x:119*sin(angle),y:-119*cos(angle))
+                Slice(i:i,count:state.actions.count)
+                    .fill(active ? Color.white : Color(white:0.115))
+                Image(systemName:state.restoring && action==12 ? "arrow.up.left.and.arrow.down.right" : icons[action])
+                    .font(.system(size:24,weight:.regular))
+                    .symbolRenderingMode(.monochrome)
+                    .foregroundStyle(active ? Color.black : Color.white)
+                    .accessibilityLabel(Text(state.label(action)))
+                    .offset(x:122*sin(angle),y:-122*cos(angle))
             }
-            Circle().stroke(.white.opacity(0.22)).frame(width:125,height:125)
-            VStack(spacing:5) {
-                Text(state.index < 0 ? "Orbit" : names[state.actions[state.index]]).font(.system(size:19,weight:.bold)).foregroundStyle(lime)
-                Text(state.index < 0 ? "⌥  ⌘" : "Отпустите").font(.caption).foregroundStyle(.white)
-            }
-        }.frame(width:360,height:360).animation(.easeOut(duration:0.09),value:state.index)
+            Circle().stroke(.white.opacity(0.18),lineWidth:1).frame(width:125,height:125)
+            VStack(spacing:7) {
+                if let action=selected {
+                    Text(state.label(action)).font(.system(size:18,weight:.semibold))
+                        .lineLimit(1).minimumScaleFactor(0.72).frame(width:110)
+                    Text("Отпустите").font(.system(size:11)).foregroundStyle(.white.opacity(0.7))
+                } else {
+                    ZStack {
+                        Circle().frame(width:6,height:6)
+                        ForEach(0..<6,id:\.self) { n in
+                            Circle().frame(width:6,height:6).offset(x:8)
+                                .rotationEffect(.degrees(Double(n)*60))
+                        }
+                    }.frame(width:24,height:24)
+                    Text("ORBIT").tracking(2.5).font(.system(size:13,weight:.semibold))
+                }
+            }.foregroundStyle(.white)
+        }.frame(width:360,height:360)
     }
 }
 class Overlay:NSPanel {
@@ -155,9 +173,90 @@ class Region:NSView {
         tip.draw(at:NSPoint(x:bounds.midX-140,y:bounds.height-80),withAttributes:[.foregroundColor:NSColor.white,.backgroundColor:NSColor.black,.font:NSFont.systemFont(ofSize:15)])
     }
 }
+let featureTitles=["Фото или PDF в PNG","Фото или PDF в JPEG","Фото в TIFF","В PDF","Снимки и архив","Снимок экрана","Снимок области","PDF в Word","Фото в один PDF","Распознать в Word","PDF в Word · копия страниц","PDF в Word · сплошной текст"] + ["Свернуть и вернуть окна", "Порядок и автосортировка"]
+
+final class Features:ObservableObject {
+    @Published private(set) var off=Set(UserDefaults.standard.array(forKey:"disabledActions") as? [Int] ?? [])
+    func allows(_ id:Int)->Bool { !off.contains(id) }
+    func set(_ id:Int,_ on:Bool) {
+        if on { off.remove(id) } else { off.insert(id) }
+        UserDefaults.standard.set(off.sorted(),forKey:"disabledActions")
+    }
+}
+
+struct FeaturePanel:View {
+    @ObservedObject var features:Features
+    let update:(Int)->Void
+    func section(_ title:String,_ ids:[Int])->some View {
+        VStack(alignment:.leading,spacing:7) {
+            Text(title).font(.headline).foregroundStyle(.secondary)
+            ForEach(ids,id:\.self) { id in
+                HStack {
+                    Image(systemName:icons[id]).frame(width:23)
+                    Text(featureTitles[id])
+                    Spacer()
+                    Toggle(featureTitles[id],isOn:Binding(get:{features.allows(id)},set:{ value in
+                        features.set(id,value)
+                        update(id)
+                    })).labelsHidden().toggleStyle(.switch).controlSize(.small)
+                }.frame(height:23)
+            }
+        }
+    }
+    var body:some View {
+        VStack(alignment:.leading,spacing:14) {
+            Text("Функции Orbit").font(.title2.bold())
+            Text("Изменения сразу действуют в круге и меню.").foregroundStyle(.secondary)
+            section("Конвертация",[0,1,2,3,8,7,9,10,11])
+            Divider()
+            section("Снимки и файлы",[5,6,4])
+            Divider()
+            section("Система",[12,13])
+            Text("Окна · ⌃⌥D. Выключение «Порядка» приостанавливает оба расписания.").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal:false,vertical:true)
+        }.padding(22).frame(width:390).background(Color(white:0.08)).preferredColorScheme(.dark)
+    }
+}
+
 class App:NSObject,NSApplicationDelegate {
     let item=NSStatusBar.system.statusItem(withLength:NSStatusItem.variableLength)
+    let features=Features()
+    private var settings:NSWindow?
+    @objc func showFeatures(){
+        if settings == nil {
+            let view=FeaturePanel(features:features){ [weak self] id in self?.refresh(id) }
+            let window=NSWindow(contentViewController:NSHostingController(rootView:view))
+            window.styleMask=[.titled,.closable]
+            window.title="Orbit"
+            window.appearance=NSAppearance(named:.darkAqua)
+            window.isReleasedWhenClosed=false
+            window.center()
+            settings=window
+        }
+        NSApp.activate()
+        settings?.makeKeyAndOrderFront(nil)
+    }
+    private func refresh(_ id:Int){
+        if visible {ring.orderOut(nil);visible=false;cached=nil;since=nil;poll(0.13)}
+        if id==12 {
+            desktopKey.unregister()
+            shortcutReady=features.allows(12) && desktopKey.register()
+            item.menu?.item(withTag:12)?.title=(state.restoring ? "Вернуть окна":"Свернуть все окна")+(shortcutReady ? "    ⌃⌥D":"")
+            if shortcutReady {checkWindowControl()}
+        }
+        if id==13 {
+            desktopSorter.setAllowed(features.allows(13))
+            downloadSorter.setAllowed(features.allows(13))
+        }
+        for row in item.menu?.items ?? [] where row.action == #selector(pick) {
+            row.isHidden = !features.allows(row.tag)
+        }
+    }
     let state=Selection()
+    let desktopKey=DesktopKey()
+    let desktopSorter=DesktopSorter()
+    let downloadSorter=DesktopSorter(downloads:true)
+    let windowToggle=WindowToggle()
+    var shortcutReady=false
     lazy var ring:Overlay = {
         let panel=Overlay(NSRect(x:0,y:0,width:360,height:360))
         panel.contentView=NSHostingView(rootView:Ring(state:state))
@@ -182,7 +281,11 @@ class App:NSObject,NSApplicationDelegate {
         item.button?.toolTip="Orbit · удерживайте ⌥ ⌘"
         let menu=NSMenu()
         menu.addItem(withTitle:"Orbit    ·    Удерживайте ⌥ ⌘",action:nil,keyEquivalent:"")
-        for (i,title) in ["Фото или PDF в PNG","Фото или PDF в JPEG","Фото в TIFF","Фото или Word в PDF","Все результаты","Снимок экрана","Снимок области","PDF в Word","Фото в один PDF","Распознать в Word","PDF в Word · копия страниц","PDF в Word · сплошной текст"].enumerated(){
+        let settingsRow=menu.addItem(withTitle:"Функции…",action:#selector(showFeatures),keyEquivalent:",")
+        settingsRow.target=self
+        settingsRow.image=NSImage(systemSymbolName:"slider.horizontal.3",accessibilityDescription:nil)
+        menu.addItem(.separator())
+        for (i,title) in featureTitles.prefix(12).enumerated(){
             if i==4 || i==5 || i==7 {menu.addItem(.separator())}
             let row=menu.addItem(withTitle:title,action:#selector(pick),keyEquivalent:"")
             row.target=self
@@ -190,9 +293,20 @@ class App:NSObject,NSApplicationDelegate {
             row.image=NSImage(systemSymbolName:icons[i],accessibilityDescription:nil)
         }
         menu.addItem(.separator())
+        desktopKey.action = { [weak self] in self?.run(12) }
+        let registered=features.allows(12) && desktopKey.register()
+        shortcutReady=registered
+        Logger(subsystem:"local.asger.Orbit",category:"WindowControl").notice("Hotkey registered: \(registered,privacy:.public)")
+        let minimize=menu.addItem(withTitle:registered ? "Свернуть все окна    ⌃⌥D" : "Свернуть все окна",action:#selector(pick),keyEquivalent:"")
+        minimize.target=self
+        minimize.tag=12
+        minimize.image=NSImage(systemSymbolName:icons[12],accessibilityDescription:nil)
+        desktopSorter.install(menu,allowed:features.allows(13))
+        downloadSorter.install(menu,allowed:features.allows(13))
         menu.addItem(withTitle:"Разрешения…",action:#selector(permissions),keyEquivalent:"").target=self
         menu.addItem(withTitle:"Завершить Orbit",action:#selector(NSApplication.terminate(_:)),keyEquivalent:"q")
         item.menu=menu
+        refresh(-1)
         poll(0.13)
         let first = !UserDefaults.standard.bool(forKey:"permissionSetupCompleted")
         if first {
@@ -200,6 +314,7 @@ class App:NSObject,NSApplicationDelegate {
             if !CGPreflightScreenCaptureAccess() { _ = CGRequestScreenCaptureAccess() }
         }
         checkPermissions(request:first)
+        DispatchQueue.main.asyncAfter(deadline:.now()+1) {if self.features.allows(12) {self.checkWindowControl()}}
     }
     var finderOK=false
     func checkPermissions(request:Bool = false){
@@ -211,12 +326,13 @@ class App:NSObject,NSApplicationDelegate {
             DispatchQueue.main.async {
                 self.finderOK=result==noErr
                 prefs.set(Int(result),forKey:"finderPermissionStatus")
+                Logger(subsystem:"local.asger.Orbit",category:"Permissions").notice("Screen granted: \(CGPreflightScreenCaptureAccess(),privacy:.public), Finder status: \(result,privacy:.public)")
             }
         }
     }
     @objc func permissions(){
         let a=NSAlert()
-        a.messageText="Разрешения Orbit"
+        a.messageText="Разрешения Orbit на этом Mac"
         a.informativeText="Снимки экрана: "+(CGPreflightScreenCaptureAccess() ? "разрешены" : "нужен доступ")+"\nВыделение в Finder: "+(finderOK ? "разрешено" : "проверьте доступ")+"\n\nДля снимков включите запись экрана. Для конвертации выделения разрешите управление Finder в разделе «Автоматизация»."
         a.addButton(withTitle:"Запись экрана")
         a.addButton(withTitle:"Автоматизация")
@@ -263,15 +379,16 @@ class App:NSObject,NSApplicationDelegate {
         let p=NSEvent.mouseLocation
         if !visible {
             state.index = -1
-            if finderOK && NSWorkspace.shared.frontmostApplication?.bundleIdentifier=="com.apple.finder" {
+            if [0,1,2,3,7,8,9,10,11].contains(where:features.allows) && finderOK && NSWorkspace.shared.frontmostApplication?.bundleIdentifier=="com.apple.finder" {
                 cached=selection()
             } else {cached=nil}
             let files=cached ?? []
             let types=Set(files.map(kind))
-            if types==["pdf"] {state.actions=[7,10,11,0,1,9,4,5,6]}
-            else if types==["word"] {state.actions=[3,4,5,6]}
-            else if types==["image"] {state.actions=[0,1,2,3]+(files.count>1 ? [8] : [])+[9,4,5,6]}
-            else {state.actions=[0,1,2,3,7,8,9,4,5,6]}
+            if types==["pdf"] {state.actions=[7,10,11,0,1,9,4,5,6,12,13]}
+            else if types==["office"] {state.actions=[3,4,5,6,12,13]}
+            else if types==["image"] {state.actions=[0,1,2,3]+(files.count>1 ? [8] : [])+[9,4,5,6,12,13]}
+            else {state.actions=[0,1,2,3,7,8,9,4,5,6,12,13]}
+            state.actions=state.actions.filter(features.allows)
             guard NSEvent.modifierFlags.contains([.command,.option]) else {since=nil;cached=nil;poll(0.13);return}
             visible=true
             poll(0.02)
@@ -279,10 +396,11 @@ class App:NSObject,NSApplicationDelegate {
             initial=p
             ring.setFrameOrigin(NSPoint(x:min(max(p.x-180,f.minX),f.maxX-360),y:min(max(p.y-180,f.minY),f.maxY-360)))
             state.index = -1
-            ring.orderFrontRegardless()
+            if !state.actions.isEmpty {ring.orderFrontRegardless()}
             return
         }
-        if hypot(p.x-initial.x,p.y-initial.y)<10 {state.index = -1;return}
+        guard !state.actions.isEmpty else {return}
+        if hypot(p.x-initial.x,p.y-initial.y)<10 {if state.index != -1 {state.index = -1};return}
         let x=p.x-ring.frame.midX,y=p.y-ring.frame.midY
         let r=hypot(x,y)
         let n=state.actions.count
@@ -312,19 +430,26 @@ class App:NSObject,NSApplicationDelegate {
             let key=dir.path
             var stale=false
             if let data=saved[key],let url=try? URL(resolvingBookmarkData:data,options:[.withSecurityScope,.withoutUI,.withoutMounting],relativeTo:nil,bookmarkDataIsStale:&stale),url.startAccessingSecurityScopedResource(){
-                active.append(url)
-                continue
+                if FileManager.default.isWritableFile(atPath:key) {
+                    active.append(url)
+                    if stale {
+                        saved[key]=try? url.bookmarkData(options:[.withSecurityScope],includingResourceValuesForKeys:nil,relativeTo:nil)
+                        defaults.set(saved,forKey:"writableFolders")
+                    }
+                    continue
+                }
+                url.stopAccessingSecurityScopedResource()
             }
-            if files.filter({$0.deletingLastPathComponent()==dir}).allSatisfy({FileManager.default.isReadableFile(atPath:$0.path)}) {continue}
+            if FileManager.default.isWritableFile(atPath:key) && files.filter({$0.deletingLastPathComponent()==dir}).allSatisfy({FileManager.default.isReadableFile(atPath:$0.path)}) {continue}
             let panel=NSOpenPanel()
             panel.canChooseDirectories=true
             panel.canChooseFiles=false
             panel.directoryURL=dir
-            panel.message="Разрешите Orbit читать исходные файлы в папке «"+dir.lastPathComponent+"» для быстрой конвертации. Доступ сохранится на этом Mac."
+            panel.message="Разрешите Orbit сохранять копии рядом с оригиналами в папке «"+dir.lastPathComponent+"» для быстрой конвертации. Доступ сохранится на этом Mac."
             panel.prompt="Разрешить"
             NSApp.activate()
             if panel.runModal() == .OK,let url=panel.url,url.standardizedFileURL.path==dir.standardizedFileURL.path {
-                saved[key]=try? url.bookmarkData(options:[.withSecurityScope,.securityScopeAllowOnlyReadAccess],includingResourceValuesForKeys:nil,relativeTo:nil)
+                saved[key]=try? url.bookmarkData(options:[.withSecurityScope],includingResourceValuesForKeys:nil,relativeTo:nil)
                 defaults.set(saved,forKey:"writableFolders")
                 if url.startAccessingSecurityScopedResource(){active.append(url)}
             }
@@ -358,14 +483,37 @@ class App:NSObject,NSApplicationDelegate {
     }
     func accepts(_ file:URL,_ i:Int)->Bool {
         switch kind(file) {
-        case "word":return i==3
+        case "office":return i==3
         case "pdf":return [0,1,7,9,10,11].contains(i)
         case "image":return [0,1,2,3,8,9].contains(i)
         default:return false
         }
     }
+    private var sorting=false
+    private func tidy(){
+        guard !sorting else {return}
+        sorting=true
+        status("Сортировка…")
+        var remaining=2, moved=0, errors=0
+        for sorter in [desktopSorter,downloadSorter] {
+            sorter.sortNow { count, failures in
+                moved+=count
+                errors+=failures
+                remaining-=1
+                guard remaining==0 else {return}
+                self.sorting=false
+                if !self.busy {
+                    self.status(errors>0 ? "Перемещено: \(moved) · Проверьте меню" :
+                        (moved==0 ? "✓ Уже чисто" : "✓ Перемещено: \(moved)"))
+                }
+            }
+        }
+    }
     func run(_ i:Int){
+        guard features.allows(i) else {return}
+        if i==13 && !busy {tidy();return}
         guard !busy else {return}
+        if i==12 { minimizeWindows();return }
         if i==4 {
             do {try Destination.prepare()
                 NSWorkspace.shared.open(folder)
@@ -389,31 +537,41 @@ class App:NSObject,NSApplicationDelegate {
             } else {
                 NSApp.activate()
                 let picker=NSOpenPanel()
-                let wordTypes=["doc","docx"].compactMap{UTType(filenameExtension:$0)}
-                picker.allowedContentTypes = [7,10,11].contains(i) ? [.pdf] : (i==3 ? [.image]+wordTypes : ([0,1,9].contains(i) ? [.image,.pdf] : [.image]))
+                let officeTypes=officeExtensions.compactMap{UTType(filenameExtension:$0)}
+                picker.allowedContentTypes = [7,10,11].contains(i) ? [.pdf] : (i==3 ? [.image]+officeTypes : ([0,1,9].contains(i) ? [.image,.pdf] : [.image]))
                 picker.allowsMultipleSelection=true
                 picker.prompt="В "+names[i]
-                picker.message="Копии сохранятся в «Orbit — результаты» по типам файлов."
+                picker.message="Копии сохранятся рядом с оригиналами и выделятся в Finder."
                 guard picker.runModal() == .OK else {busy=false;return}
                 files=picker.urls
             }
-            let grants = quick ? access(files) : []
+            let grants=access(files)
             item.button?.title=" …"
             DispatchQueue.global(qos:.userInitiated).async {
-                let results:[URL]
-                if i==8 { results=[try? makePDF(files,word:false)].compactMap{$0} }
-                else {results=files.compactMap { url in autoreleasepool {try? processFile(url,i)} }}
-                let total=i==8 ? 1 : files.count
+                var outputs=[URL]()
+                var failures=[String]()
+                let jobs = i==8 ? [files] : files.map {[$0]}
+                for job in jobs {
+                    autoreleasepool {
+                        do {
+                            if i==8 {outputs.append(try mergePhotos(job))}
+                            else {try processFile(job[0],i,into:&outputs)}
+                        } catch {
+                            failures.append(job[0].lastPathComponent+" — "+error.localizedDescription)
+                        }
+                    }
+                }
+                let results=outputs,errors=failures
                 DispatchQueue.main.async {
                     self.busy=false
-                    grants.forEach { $0.stopAccessingSecurityScopedResource() }
-                    if quick {
-                        self.status(results.count == total ? "✓ "+names[i]+" × "+String(results.count) : "Готово "+String(results.count)+"/"+String(total))
-                        return
+                    defer {grants.forEach{$0.stopAccessingSecurityScopedResource()}}
+                    if !results.isEmpty {
+                        NSWorkspace.shared.activateFileViewerSelecting(results)
                     }
-                    self.item.button?.title=""
-                    if !results.isEmpty {NSWorkspace.shared.activateFileViewerSelecting(results)}
-                    if results.count<total {self.alert("Не удалось обработать файлов: \(total-results.count). Проверьте формат, наличие текста, доступ к папке и свободное место.")}
+                    self.status(errors.isEmpty ? "✓ "+names[i]+" × "+String(results.count) : "Ошибок: "+String(errors.count))
+                    if !errors.isEmpty {
+                        self.alert("Не удалось завершить конвертацию.\n"+errors.prefix(3).joined(separator:"\n"))
+                    }
                 }
             }
         }
@@ -454,7 +612,7 @@ class App:NSObject,NSApplicationDelegate {
         SCContentSharingPicker.shared.remove(self)
         SCContentSharingPicker.shared.isActive=false
     }
-    func capture(_ filter:SCContentFilter){
+    func capture(_ filter:SCContentFilter,fromPicker:Bool=false){
         guard let rect=pendingRect else {return}
         pendingRect=nil
         let config=SCStreamConfiguration()
@@ -464,9 +622,14 @@ class App:NSObject,NSApplicationDelegate {
         config.showsCursor=false
         config.capturesAudio=false
         SCScreenshotManager.captureImage(contentFilter:filter,configuration:config){ img,err in
-                DispatchQueue.main.async {self.finishPicker()}
+                if fromPicker { DispatchQueue.main.async {self.finishPicker()} }
                 guard let img else {
                     DispatchQueue.main.async {
+                        if !fromPicker {
+                            self.pendingRect=rect
+                            self.chooseDisplay()
+                            return
+                        }
                         self.busy=false
                         self.checkPermissions()
                         self.alert("Проверьте доступ к записи экрана в меню Orbit → Разрешения. "+(err?.localizedDescription ?? ""))
@@ -479,7 +642,7 @@ class App:NSObject,NSApplicationDelegate {
                         DispatchQueue.main.async {
                             let copied=copyPNG(png)
                             DispatchQueue.global(qos:.userInitiated).async {
-                                let result=Result {try writeCopy(png,"Снимок","png",screenshot:true)}
+                                let result=Result {try saveScreenshot(png)}
                                 DispatchQueue.main.async {
                                     self.busy=false
                                     switch result {
@@ -507,7 +670,7 @@ extension App:SCContentSharingPickerObserver {
                 self.alert("Выберите тот экран, на котором вызвали Orbit.")
                 return
             }
-            self.capture(filter)
+            self.capture(filter,fromPicker:true)
         }
     }
     func contentSharingPickerStartDidFailWithError(_ error:Error){

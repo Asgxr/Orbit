@@ -135,5 +135,5 @@ func layoutWord(_ doc:PDFDocument,_ url:URL,exact:Bool,forceOCR:Bool)throws->URL
     }
     try zip.add("word/_rels/document.xml.rels",Data((refs+"</Relationships>").utf8))
     try zip.add("word/document.xml",Data((body+"</w:body></w:document>").utf8))
-    return try writeCopy(zip.finish(),url.deletingPathExtension().lastPathComponent,"docx")
+    return try writeCopy(zip.finish(),url.deletingPathExtension().lastPathComponent,"docx",beside:url)
 }
